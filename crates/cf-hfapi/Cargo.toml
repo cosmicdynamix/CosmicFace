@@ -1,0 +1,27 @@
+[package]
+name = "cf-hfapi"
+description = "CosmicFace: Hugging Face Hub-compatible HTTP API (models + datasets)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+bytes = { workspace = true }
+futures = { workspace = true }
+http = { workspace = true }
+cf-auth = { workspace = true }
+cf-core = { workspace = true }
+cf-storage = { workspace = true }
+cf-jobs = { workspace = true }
+percent-encoding = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tokio-util = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }

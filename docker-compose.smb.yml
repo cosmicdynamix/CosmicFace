@@ -1,0 +1,72 @@
+# CosmicFace — Docker Compose variant that mounts the NAS share DIRECTLY as a
+# Docker volume (CIFS). Nothing has to be mounted on the host: no fstab, no
+# /mnt/nas. Same idea as "network storage" in CasaOS for Immich/Jellyfin, but
+# here Docker does the mount itself.
+#
+# In Coolify: Docker Compose resource → "Docker Compose Location" =
+# /docker-compose.smb.yml, then set these environment variables:
+#
+#   NAS_HOST=192.168.1.100          # NAS IP address (an IP is safest)
+#   NAS_SHARE=CosmicFace           # SMB share name
+#   NAS_PATH=/cosmicface           # folder inside the share ("" = share root)
+#   NAS_USERNAME=...
+#   NAS_PASSWORD=...               # must not contain a comma (,)
+#   NAS_SMB_VERSION=3.0            # optional
+#
+# Notes:
+#   - The host kernel needs CIFS support (every common distro has it).
+#   - Docker stores the volume options when the volume is first created.
+#     After changing NAS_* variables, delete the old volume once
+#     (`docker volume ls | grep cosmicface_models`, then `docker volume rm …`)
+#     and redeploy.
+#   - The catalog (SQLite) stays in a local named volume; SQLite must not live
+#     on CIFS.
+
+services:
+  cosmicface:
+    build: .
+    image: cosmicface:latest
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # Traefik (Coolify) routes to 8080 on the container network; no host port.
+    # For plain-docker access, uncomment:
+    # ports:
+    #   - "${COSMICFACE_HOST_PORT:-8080}:8080"
+    environment:
+      COSMICFACE_DATA_DIR: /data/models
+      COSMICFACE_DB_PATH: /data/cosmicface.db
+      COSMICFACE_HOST: 0.0.0.0
+      COSMICFACE_PORT: 8080
+      COSMICFACE_ADMIN_USERNAME: ${COSMICFACE_ADMIN_USERNAME:-admin}
+      COSMICFACE_ADMIN_PASSWORD: ${COSMICFACE_ADMIN_PASSWORD:-}
+      COSMICFACE_ADMIN_PASSWORD_HASH: ${COSMICFACE_ADMIN_PASSWORD_HASH:-}
+      COSMICFACE_HF_TOKEN: ${COSMICFACE_HF_TOKEN:-}
+      COSMICFACE_UPDATE_CHECK_HOURS: ${COSMICFACE_UPDATE_CHECK_HOURS:-24}
+      COSMICFACE_REQUIRE_TOKENS: ${COSMICFACE_REQUIRE_TOKENS:-lan}
+      COSMICFACE_TRUSTED_PROXIES: ${COSMICFACE_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12}
+      # Public address, e.g. https://cf.example.com. May be left empty.
+      COSMICFACE_PUBLIC_URL: ${COSMICFACE_PUBLIC_URL:-}
+      RUST_LOG: ${RUST_LOG:-info,tower_http=warn,sqlx=warn,hyper=warn,reqwest=warn,h2=warn}
+      # The CIFS mount below presents every file as owned by PUID:PGID,
+      # so the app user can always write to the share.
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+    volumes:
+      - cosmicface_data:/data
+      - cosmicface_models:/data/models
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  cosmicface_data:
+  # The NAS share, mounted by Docker itself (kernel CIFS).
+  cosmicface_models:
+    driver: local
+    driver_opts:
+      type: cifs
+      device: "//${NAS_HOST:?set NAS_HOST}/${NAS_SHARE:?set NAS_SHARE}${NAS_PATH:-}"
+      o: "addr=${NAS_HOST},username=${NAS_USERNAME:?set NAS_USERNAME},password=${NAS_PASSWORD:?set NAS_PASSWORD},uid=${PUID:-1000},gid=${PGID:-1000},file_mode=0644,dir_mode=0755,vers=${NAS_SMB_VERSION:-3.0},iocharset=utf8,nobrl"

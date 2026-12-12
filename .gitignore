@@ -1,0 +1,9 @@
+/target
+/data
+*.log
+.env
+/.dev-preview
+*.db
+*.db-*
+*.cred
+docs/STATUS-*.md

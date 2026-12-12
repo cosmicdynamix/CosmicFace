@@ -1,0 +1,71 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/cf-core",
+    "crates/cf-storage",
+    "crates/cf-upstream",
+    "crates/cf-jobs",
+    "crates/cf-hfapi",
+    "crates/cf-ollama",
+    "crates/cf-web",
+    "crates/cf-maint",
+    "crates/cf-auth",
+    "crates/cosmicface",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1"
+argon2 = "0.5"
+axum = { version = "0.8", features = ["macros", "http2"] }
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+clap = { version = "4", features = ["derive"] }
+futures = "0.3"
+hex = "0.4"
+hmac = "0.12"
+http = "1"
+libc = "0.2"
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip", "socks", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "chrono"] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+tokio-util = { version = "0.7", features = ["io"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace", "fs", "compression-gzip", "compression-br"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+urlencoding = "2"
+zeroize = { version = "1", features = ["derive"] }
+
+# internal
+cf-core = { path = "crates/cf-core" }
+cf-storage = { path = "crates/cf-storage" }
+cf-upstream = { path = "crates/cf-upstream" }
+cf-jobs = { path = "crates/cf-jobs" }
+cf-hfapi = { path = "crates/cf-hfapi" }
+cf-ollama = { path = "crates/cf-ollama" }
+cf-web = { path = "crates/cf-web" }
+cf-maint = { path = "crates/cf-maint" }
+cf-auth = { path = "crates/cf-auth" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+# Compile dependencies optimized in dev too: sha256 (blob verification), tokio/hyper
+# (streaming) and sqlx are ~10× slower in debug mode. Our own crates stay O0 for fast builds.
+[profile.dev.package."*"]
+opt-level = 3

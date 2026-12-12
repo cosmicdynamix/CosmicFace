@@ -1,0 +1,34 @@
+[package]
+name = "cosmicface"
+description = "CosmicFace: a Hugging Face mirror on your own network (model + dataset store)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "cosmicface"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+futures = { workspace = true }
+cf-auth = { workspace = true }
+cf-core = { workspace = true }
+cf-storage = { workspace = true }
+cf-upstream = { workspace = true }
+cf-jobs = { workspace = true }
+cf-hfapi = { workspace = true }
+cf-ollama = { workspace = true }
+cf-web = { workspace = true }
+cf-maint = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tokio-util = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

@@ -1,0 +1,16 @@
+# Keep the build context small (the image only needs the Cargo files + crates/**).
+target/
+data/
+.dev-preview/
+*.log
+.git/
+.gitignore
+.env
+*.db
+*.db-*
+*.cred
+docs/
+PLAN.md
+docker-compose.yml
+cosmicface.log
+localface.log

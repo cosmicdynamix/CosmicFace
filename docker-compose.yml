@@ -1,0 +1,63 @@
+# CosmicFace — Coolify "Docker Compose" source / local Docker test.
+#
+# In Coolify: New Resource → Docker Compose → this repository. Define the domain
+# and TLS from the Coolify UI; Coolify adds the Traefik labels to the service
+# itself. The in-container port is always 8080.
+#
+# `MODELS_DIR` = HOST directory where the model files will live.
+#   - On the Coolify server, if the NAS is mounted via SMB: /mnt/nas/cosmicface
+#   - Local test: ./data
+#
+# The catalog (SQLite) stays in a named volume; it is never moved to the NAS (CIFS).
+
+services:
+  cosmicface:
+    build: .
+    image: cosmicface:latest
+    restart: unless-stopped
+    # SIGTERM → graceful shutdown (see Dockerfile STOPSIGNAL + main.rs).
+    stop_grace_period: 30s
+    # Routes to 8080 from the Coolify/Traefik container network; the host port is
+    # NOT published.
+    # For plain-docker access, uncomment the line below:
+    # ports:
+    #   - "${COSMICFACE_HOST_PORT:-8080}:8080"
+    environment:
+      COSMICFACE_DATA_DIR: /data/models
+      COSMICFACE_DB_PATH: /data/cosmicface.db
+      COSMICFACE_HOST: 0.0.0.0
+      COSMICFACE_PORT: 8080
+      # May be left empty; when set, it takes precedence over the config file.
+      COSMICFACE_ADMIN_USERNAME: ${COSMICFACE_ADMIN_USERNAME:-admin}
+      COSMICFACE_ADMIN_PASSWORD: ${COSMICFACE_ADMIN_PASSWORD:-}
+      COSMICFACE_ADMIN_PASSWORD_HASH: ${COSMICFACE_ADMIN_PASSWORD_HASH:-}
+      COSMICFACE_HF_TOKEN: ${COSMICFACE_HF_TOKEN:-}
+      COSMICFACE_UPDATE_CHECK_HOURS: ${COSMICFACE_UPDATE_CHECK_HOURS:-24}
+      # Token enforcement on client endpoints: off | lan | all.
+      # `lan`: open on the LAN, internet clients must provide a token (recommended on Coolify).
+      COSMICFACE_REQUIRE_TOKENS: ${COSMICFACE_REQUIRE_TOKENS:-lan}
+      # Trusted proxy CIDRs (comma-separated) for the real client IP behind Traefik.
+      # The Coolify/Traefik Docker network is typically in these ranges:
+      COSMICFACE_TRUSTED_PROXIES: ${COSMICFACE_TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12}
+      # Public address of this instance, e.g. https://cf.example.com (your Coolify domain). May be left empty.
+      COSMICFACE_PUBLIC_URL: ${COSMICFACE_PUBLIC_URL:-}
+      RUST_LOG: ${RUST_LOG:-info,tower_http=warn,sqlx=warn,hyper=warn,reqwest=warn,h2=warn}
+      # uid/gid the container runs as. It must match the owner of the NAS folder
+      # (or have the same write permission). Find them with `id -u` / `id -g`.
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+    volumes:
+      # Catalog + settings: local named volume (SQLite does not work on CIFS).
+      - cosmicface_data:/data
+      # Models: NAS bind mount. The top-level folder is chowned, but its contents
+      # are NEVER modified recursively (see entrypoint.sh).
+      - "${MODELS_DIR:-./data}:/data/models"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  cosmicface_data:

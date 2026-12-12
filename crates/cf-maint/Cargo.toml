@@ -1,0 +1,19 @@
+[package]
+name = "cf-maint"
+description = "CosmicFace: deletion/cleanup and update check (maintenance operations)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+chrono = { workspace = true }
+cf-core = { workspace = true }
+cf-storage = { workspace = true }
+cf-upstream = { workspace = true }
+cf-jobs = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
