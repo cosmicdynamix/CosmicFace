@@ -106,6 +106,20 @@ const SCHEMA: &str = concat!(
     include_str!("../migrations/0003_catalog_indexes.sql"),
 );
 
+/// One downloaded version of a repo (a GGUF quant, a safetensors sub-folder), see
+/// [`crate::util::variant_of`]. `total_*` counts every file of the version in the
+/// catalog, `stored_*` only the ones whose blob is on disk — a version that is
+/// partly downloaded (`stored_files < total_files`) is what makes the card look
+/// broken, so the UI shows both numbers.
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct Variant {
+    pub name: String,
+    pub stored_files: i64,
+    pub total_files: i64,
+    pub stored_size: i64,
+    pub total_size: i64,
+}
+
 impl Catalog {
     /// Opens the database, applies the schema, sets WAL + foreign keys.
     pub async fn open(path: &Path) -> Result<Arc<Self>> {
@@ -412,6 +426,85 @@ impl Catalog {
                 stored: r.stored,
             })
             .collect())
+    }
+
+    /// Downloaded versions per repo: the files of `repo_ids` (the `repos.id` values)
+    /// grouped by [`crate::util::variant_of`], keeping only the versions that are
+    /// already on disk, biggest stored size first. Repos without any stored version
+    /// are missing from the map.
+    ///
+    /// One query for the whole page (no N+1): `files(repo_id, path)` is the primary key
+    /// and the `EXISTS` probe hits the `blobs` primary key. As in `query_repos`, every
+    /// placeholder is explicitly numbered (?N) — SQLite does not allow mixing `?1` with
+    /// anonymous `?` in one statement.
+    pub async fn repo_variants(
+        &self,
+        repo_ids: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<Variant>>> {
+        use std::collections::HashMap;
+        let mut out: HashMap<String, Vec<Variant>> = HashMap::new();
+        if repo_ids.is_empty() {
+            return Ok(out); // `IN ()` is a syntax error; nothing to ask for.
+        }
+
+        #[derive(sqlx::FromRow)]
+        struct FileVariant {
+            repo_id: String,
+            path: String,
+            size: i64,
+            stored: i64,
+        }
+
+        let placeholders = (1..=repo_ids.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(", ");
+        let sql = format!(
+            "SELECT f.repo_id, f.path, f.size,
+                    EXISTS(SELECT 1 FROM blobs b WHERE b.sha = f.blob_sha) AS stored
+             FROM files f WHERE f.repo_id IN ({placeholders})"
+        );
+        let mut q = sqlx::query_as::<_, FileVariant>(&sql);
+        for id in repo_ids {
+            q = q.bind(id);
+        }
+        let rows = q.fetch_all(&self.pool).await?;
+
+        #[derive(Default)]
+        struct Acc {
+            stored_files: i64,
+            total_files: i64,
+            stored_size: i64,
+            total_size: i64,
+        }
+
+        // Grouping happens in Rust: the version name is a file-name rule (see util::variant_of),
+        // not something SQL can express.
+        let mut grouped: HashMap<(String, String), Acc> = HashMap::new();
+        for r in rows {
+            let Some(name) = crate::util::variant_of(&r.path) else { continue };
+            let e = grouped.entry((r.repo_id.clone(), name)).or_default();
+            e.total_files += 1;
+            e.total_size += r.size;
+            if r.stored != 0 {
+                e.stored_files += 1;
+                e.stored_size += r.size;
+            }
+        }
+        for ((repo, name), a) in grouped {
+            if a.stored_files == 0 {
+                continue; // never downloaded: no chip for it.
+            }
+            out.entry(repo).or_default().push(Variant {
+                name,
+                stored_files: a.stored_files,
+                total_files: a.total_files,
+                stored_size: a.stored_size,
+                total_size: a.total_size,
+            });
+        }
+        for v in out.values_mut() {
+            // Biggest first; the name breaks ties so the card order is stable across requests.
+            v.sort_by(|a, b| b.stored_size.cmp(&a.stored_size).then_with(|| a.name.cmp(&b.name)));
+        }
+        Ok(out)
     }
 
     pub async fn ensure_blob(&self, sha: &str, size: i64) -> Result<()> {
@@ -1345,6 +1438,59 @@ mod tests {
         assert_eq!(makers[1].last_downloaded_at, Some(300));
 
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("cf-cat-makers-{}", std::process::id())));
+    }
+
+    /// repo_variants: files grouped by version, only the versions on disk, biggest
+    /// stored size first; a partly downloaded version keeps both counts.
+    #[tokio::test]
+    async fn repo_variants_groups_by_version() {
+        let cat = open_tmp("variants").await;
+        seed_repo(&cat, "model/org/m", "org/m", RepoKind::Model, 1).await;
+        seed_repo(&cat, "model/org/plain", "org/plain", RepoKind::Model, 2).await;
+        let sha = |c: char| c.to_string().repeat(64);
+        // Blobs that exist: everything except 'c' (Q6_K), 'h' (the second Q8_0 shard)
+        // and 'z' (the only file of model/org/plain).
+        for c in ['a', 'b', 'd', 'e', 'f'] {
+            cat.ensure_blob(&sha(c), 0).await.unwrap();
+        }
+        cat.upsert_files("model/org/m", &[
+            FileRow { path: "m-Q4_K_M-00001-of-00002.gguf".into(), size: 10, blob_sha: sha('a'), etag: String::new(), is_lfs: true },
+            FileRow { path: "m-Q4_K_M-00002-of-00002.gguf".into(), size: 10, blob_sha: sha('b'), etag: String::new(), is_lfs: true },
+            FileRow { path: "m-Q6_K.gguf".into(), size: 30, blob_sha: sha('c'), etag: String::new(), is_lfs: true },
+            FileRow { path: "m-Q8_0-00001-of-00002.gguf".into(), size: 25, blob_sha: sha('d'), etag: String::new(), is_lfs: true },
+            FileRow { path: "m-Q8_0-00002-of-00002.gguf".into(), size: 25, blob_sha: sha('h'), etag: String::new(), is_lfs: true },
+            FileRow { path: "bf16/model-00001-of-00001.safetensors".into(), size: 40, blob_sha: sha('e'), etag: String::new(), is_lfs: true },
+            FileRow { path: "README.md".into(), size: 1, blob_sha: sha('f'), etag: String::new(), is_lfs: false },
+        ])
+        .await
+        .unwrap();
+        // A repo whose only file is missing → no entry in the map at all.
+        cat.upsert_files("model/org/plain", &[
+            FileRow { path: "m-Q4_K_M.gguf".into(), size: 10, blob_sha: sha('z'), etag: String::new(), is_lfs: true },
+        ])
+        .await
+        .unwrap();
+        let ids = vec!["model/org/m".to_string(), "model/org/plain".to_string()];
+        let v = cat.repo_variants(&ids).await.unwrap();
+        let m = v.get("model/org/m").expect("the repo with stored files");
+        let names: Vec<&str> = m.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(names, vec!["bf16", "Q8_0", "Q4_K_M"]); // stored_size desc
+        assert!(!v.contains_key("model/org/plain"));
+        // No repos asked for: no query, empty result.
+        assert!(cat.repo_variants(&[]).await.unwrap().is_empty());
+
+        let of = |name: &str| m.iter().find(|x| x.name == name).unwrap();
+        // Partial version: one of two shards on disk.
+        let q8 = of("Q8_0");
+        assert_eq!((q8.stored_files, q8.total_files), (1, 2));
+        assert_eq!((q8.stored_size, q8.total_size), (25, 50));
+        let q4 = of("Q4_K_M");
+        assert_eq!((q4.stored_files, q4.total_files), (2, 2));
+        assert_eq!((q4.stored_size, q4.total_size), (20, 20));
+        let bf = of("bf16");
+        assert_eq!((bf.stored_files, bf.total_files, bf.stored_size, bf.total_size), (1, 1, 40, 40));
+
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("cf-cat-variants-{}", std::process::id())));
     }
 
     /// RepoSort.parse: unknown/missing value → Recent (whitelist).

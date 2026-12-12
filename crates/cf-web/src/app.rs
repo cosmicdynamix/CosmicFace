@@ -782,6 +782,10 @@ async fn dash_repos(State(state): State<Arc<WebState>>, Query(q): Query<RepoQuer
             let by_id: std::collections::HashMap<&str, &cf_core::model::RepoExtra> =
                 extras.iter().map(|(id, x)| (id.as_str(), x)).collect();
             let default = cf_core::model::RepoExtra::default();
+            // Downloaded versions (GGUF quant / safetensors folder) per repo: ONE query for
+            // the whole page, never one per card. A catalog error must not break the list.
+            let ids: Vec<String> = r.iter().map(|repo| repo.id.clone()).collect();
+            let variants = state.catalog.repo_variants(&ids).await.unwrap_or_default();
             let items: Vec<Value> = r
                 .iter()
                 .map(|repo| {
@@ -799,6 +803,7 @@ async fn dash_repos(State(state): State<Arc<WebState>>, Query(q): Query<RepoQuer
                         "stored_size": repo.stored_size, "active_job": repo.active_job,
                         "last_downloaded_at": repo.last_downloaded_at,
                         "extra": x, "update_available": update,
+                        "variants": variants.get(repo.id.as_str()).cloned().unwrap_or_default(),
                     })
                 })
                 .collect();
@@ -839,6 +844,9 @@ async fn dash_repo_detail(State(state): State<Arc<WebState>>, Path(id): Path<Str
         Ok(Some(r)) => {
             let files = state.catalog.list_files(&id).await.unwrap_or_default();
             let x = state.catalog.get_extra(&id).await.unwrap_or_default();
+            // Downloaded versions (GGUF quant / safetensors folder) of this repo.
+            let one = vec![id.clone()];
+            let variants = state.catalog.repo_variants(&one).await.unwrap_or_default();
             let update = match (&r.revision, &x.latest_sha) {
                 (Some(a), Some(b)) => a != b,
                 (None, Some(_)) => true,
@@ -854,6 +862,7 @@ async fn dash_repo_detail(State(state): State<Arc<WebState>>, Path(id): Path<Str
                 "files": files,
                 "extra": x,
                 "update_available": update,
+                "variants": variants.get(&id).cloned().unwrap_or_default(),
             }))
             .into_response()
         }

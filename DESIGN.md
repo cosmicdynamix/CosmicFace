@@ -249,6 +249,19 @@ rows).
   page. Sort, page and filters live in the URL query
   (`?sort=recent|name|maker&page=2&q=&kind=`); back/forward keys and a shared
   link open the same view.
+- **Downloaded versions on the repo card:** a multi-quant repo holds dozens of
+  versions and the user downloads only some of them (Q4_K_M + Q6_K), so
+  "107 / 208 files" with a half-full bar reads like a broken download. As soon as
+  the catalog knows a version that is on disk (a GGUF quant, a safetensors
+  sub-folder), the card foot replaces the file counts with a **chip row**: one pill
+  per version (mono 12px, surface-3, hairline, pill radius, max 4 then "+N", the
+  stored size as the tooltip); a version that is only partly downloaded gets a
+  dashed border and its "stored/total" count, so the number carries the state and
+  never colour alone. Below it: the stored size ("on disk") on the left, "N files
+  in repo" muted on the right. The fill bar appears **only while a job runs**.
+  Repos without versions (datasets, plain safetensors) keep the old
+  "stored / total files" row and bar unchanged. The same chips sit above the file
+  list in the detail dialog under "Downloaded versions".
 - Empty states: if there are no makers, "No models yet — add one from above."
 
 ## Queue page: grouped by model (2026-12-12)

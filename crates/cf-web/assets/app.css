@@ -528,6 +528,25 @@ tbody tr:hover td { background: color-mix(in srgb, var(--cf-ink) 3%, transparent
 .repo-foot { display: grid; gap: 6px; }
 .repo-foot-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--cf-ink-subtle); font-variant-numeric: tabular-nums; }
 .repo-foot-row b { color: var(--cf-ink-muted); font-weight: 600; }
+
+/* Downloaded versions (a GGUF quant, a safetensors folder) on a repo card and above
+ * the file list in the detail dialog: one chip per version that is on disk, so a
+ * multi-quant repo that was downloaded on purpose does not read like a broken one
+ * (DESIGN.md → Catalog structure). A version whose download is only partly done gets
+ * a dashed edge and its stored/total count — the number carries the state, never
+ * colour alone. Quant names are technical tokens → mono, like the preview chips. */
+.repo-variants { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.vchip {
+  display: block; max-width: 150px; padding: 2px 9px;
+  border: 1px solid var(--cf-hairline); border-radius: var(--cf-radius-pill);
+  background: var(--cf-surface-3); color: var(--cf-ink-muted);
+  font-family: var(--cf-mono); font-size: 12px; line-height: 1.5;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.vchip small { color: var(--cf-ink-subtle); font-variant-numeric: tabular-nums; }
+.vchip.partial { border-style: dashed; border-color: var(--cf-hairline-strong); }
+/* Overflow counter ("+3"): passive, no surface of its own. */
+.vchip.more { background: transparent; color: var(--cf-ink-subtle); }
 .repo-card .go {
   position: absolute; right: 14px; top: 52px; color: var(--cf-ink-tertiary); opacity: 0;
   transition: opacity .15s, transform .15s; transform: translateX(-3px);

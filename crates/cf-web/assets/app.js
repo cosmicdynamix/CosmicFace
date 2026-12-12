@@ -75,6 +75,9 @@
       "repo.libraryEmpty": "Library is empty.",
       "repo.clearFilters": "Try clearing the filters.",
       "repo.pasteLink": "Paste an HF link above.",
+      "repo.onDisk": "on disk",
+      "repo.inRepo": "{n} files in repo",
+      "repo.inRepo.one": "1 file in repo",
       "models.count": "{n} models",
       "models.makerMeta": "{n} models · {size}",
       "models.count.one": "{n} model",
@@ -127,6 +130,7 @@
       "detail.statFiles": "{stored} / {total} files",
       "detail.statTotalSize": "Total size",
       "detail.statActiveVersion": "Active version",
+      "detail.versions": "Downloaded versions",
       "detail.tabFiles": "Files ({n})",
       "detail.tabVersions": "Versions ({n})",
       "detail.tabEdit": "Edit",
@@ -274,6 +278,9 @@
       "repo.libraryEmpty": "Kütüphane henüz boş.",
       "repo.clearFilters": "Filtreleri temizlemeyi dene.",
       "repo.pasteLink": "Yukarıdan bir HF linki yapıştırın.",
+      "repo.onDisk": "diskte",
+      "repo.inRepo": "depoda {n} dosya",
+      "repo.inRepo.one": "depoda 1 dosya",
       "models.count": "{n} model",
       "models.makerMeta": "{n} model · {size}",
       "models.count.one": "{n} model",
@@ -326,6 +333,7 @@
       "detail.statFiles": "{stored} / {total} dosya",
       "detail.statTotalSize": "Toplam boyut",
       "detail.statActiveVersion": "Etkin sürüm",
+      "detail.versions": "İndirilen sürümler",
       "detail.tabFiles": "Dosyalar ({n})",
       "detail.tabVersions": "Sürümler ({n})",
       "detail.tabEdit": "Düzenle",
@@ -920,6 +928,46 @@
     dataset: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16.5 9 5 9-5"/></svg>`,
   };
 
+  /// Chips for the downloaded versions of a repo (`r.variants`, from
+  /// `Catalog::repo_variants`): at most 4, then "+N". A version that is only partly on
+  /// disk gets the `partial` class and its stored/total count, so a multi-quant repo
+  /// downloaded on purpose (only Q4_K_M + Q6_K) does not read like a broken download.
+  function variantChips(variants) {
+    const list = variants || [];
+    const chips = list.slice(0, 4).map((v) => {
+      const part = v.stored_files < v.total_files;
+      return `<span class="vchip${part ? " partial" : ""}" title="${esc(humanSize(v.stored_size))}">`
+        + `${esc(v.name)}${part ? ` <small>${v.stored_files}/${v.total_files}</small>` : ""}</span>`;
+    });
+    if (list.length > 4) chips.push(`<span class="vchip more">+${list.length - 4}</span>`);
+    return chips.join("");
+  }
+
+  /// Card foot. With versions: the chip row, then "size on disk" + "N files in repo";
+  /// the progress bar only while a job runs (a partly downloaded repo is not incomplete).
+  /// Without versions (datasets, plain safetensors repos) the original row stays as it was.
+  function repoFoot(r, complete, p) {
+    const bar = `<div class="progress thin"><div class="bar ${complete ? "done" : "partial"}" style="width:${Math.max(p, r.stored_size > 0 ? 2 : 0).toFixed(1)}%"></div></div>`;
+    const variants = r.variants || [];
+    if (!variants.length) {
+      return `<div class="repo-foot">
+    <div class="repo-foot-row">
+      <span><b>${r.stored_count}</b> / ${r.file_count} ${esc(t("common.files"))}</span>
+      <span><b>${humanSize(r.stored_size)}</b> / ${humanSize(r.total_size)}</span>
+    </div>
+    ${bar}
+  </div>`;
+    }
+    return `<div class="repo-foot">
+    <div class="repo-variants">${variantChips(variants)}</div>
+    <div class="repo-foot-row">
+      <span><b>${humanSize(r.stored_size)}</b> ${esc(t("repo.onDisk"))}</span>
+      <span>${esc(t("repo.inRepo", { n: r.file_count }))}</span>
+    </div>
+    ${r.active_job ? bar : ""}
+  </div>`;
+  }
+
   function repoCard(r) {
     const x = r.extra || {};
     const id = r.id || "";
@@ -950,13 +998,7 @@
     ${tags}
   </div>
   ${x.notes ? `<div class="repo-notes">${esc(x.notes)}</div>` : ""}
-  <div class="repo-foot">
-    <div class="repo-foot-row">
-      <span><b>${r.stored_count}</b> / ${r.file_count} ${esc(t("common.files"))}</span>
-      <span><b>${humanSize(r.stored_size)}</b> / ${humanSize(r.total_size)}</span>
-    </div>
-    <div class="progress thin"><div class="bar ${complete ? "done" : "partial"}" style="width:${Math.max(p, r.stored_size > 0 ? 2 : 0).toFixed(1)}%"></div></div>
-  </div>
+  ${repoFoot(r, complete, p)}
 </article>`;
   }
 
@@ -1480,7 +1522,13 @@
   ${f.stored ? `<span class="badge stored">${esc(t("preview.stored"))}</span>` : `<span class="badge">${esc(t("detail.badgeMissing"))}</span>`}
   <span class="size">${humanSize(f.size)}</span>
 </label>`).join("");
+        // Downloaded versions above the file list: the same chips as on the card, so
+        // the user sees which quants/folders are on disk before selecting files.
+        const dlVersions = (r.variants || []).length
+          ? `<h4>${esc(t("detail.versions"))}</h4><div class="repo-variants">${variantChips(r.variants)}</div>`
+          : "";
         body = `<div class="section">
+  ${dlVersions}
   <div id="sel-bar" class="confirm-row hidden"></div>
   <div class="file-list" style="max-height:420px">${rows || `<div class="empty">${esc(t("detail.noFiles"))}</div>`}</div>
   <div class="form-actions"><button class="btn small" data-action="add-more" data-url="https://huggingface.co/${r.kind === "dataset" ? "datasets/" : ""}${esc(r.repo_id)}">${esc(t("detail.addMissing"))}</button></div>
