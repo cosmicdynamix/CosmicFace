@@ -65,6 +65,10 @@
   --cf-font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --cf-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 
+  /* Dot texture of the canvas (login + every page): 1px dots on a 24px grid. */
+  --cf-dots: radial-gradient(color-mix(in srgb, var(--cf-ink) 12%, transparent) 1px, transparent 1px);
+  --cf-dots-size: 24px 24px;
+
   --cf-max: 1180px;
   --cf-ease: cubic-bezier(.2, .7, .3, 1);
 }
@@ -106,7 +110,7 @@
 html { scrollbar-color: var(--cf-hairline-strong) transparent; scrollbar-width: thin; }
 body {
   margin: 0;
-  background: var(--cf-canvas);
+  background: var(--cf-dots) 0 0 / var(--cf-dots-size) var(--cf-canvas);
   color: var(--cf-ink);
   font: 14px/1.55 var(--cf-font);
   font-feature-settings: "cv11", "ss01";
@@ -260,7 +264,7 @@ main { max-width: var(--cf-max); margin: 0 auto; padding: 28px 24px 64px; displa
 .hero::before {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background-image: radial-gradient(color-mix(in srgb, var(--cf-ink) 14%, transparent) 1px, transparent 1px);
-  background-size: 22px 22px; opacity: .35;
+  background-size: var(--cf-dots-size); opacity: .35;
   mask-image: radial-gradient(700px 300px at 85% 0%, #000, transparent 75%);
 }
 .hero > * { position: relative; }
@@ -528,6 +532,7 @@ tbody tr:hover td { background: color-mix(in srgb, var(--cf-ink) 3%, transparent
 .repo-foot { display: grid; gap: 6px; }
 .repo-foot-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--cf-ink-subtle); font-variant-numeric: tabular-nums; }
 .repo-foot-row b { color: var(--cf-ink-muted); font-weight: 600; }
+.repo-date { font-size: 12px; color: var(--cf-ink-subtle); font-variant-numeric: tabular-nums; }
 
 /* Downloaded versions (a GGUF quant, a safetensors folder) on a repo card and above
  * the file list in the detail dialog: one chip per version that is on disk, so a
@@ -901,8 +906,8 @@ tbody tr:hover td { background: color-mix(in srgb, var(--cf-ink) 3%, transparent
   /* Same glow as the hero: a single orange glow top right (≤ .10) + dot grid. */
   background-image:
     radial-gradient(620px 260px at 94% -10%, color-mix(in srgb, var(--cf-primary) 10%, transparent), transparent 70%),
-    radial-gradient(color-mix(in srgb, var(--cf-ink) 12%, transparent) 1px, transparent 1px);
-  background-size: auto, 24px 24px;
+    var(--cf-dots);
+  background-size: auto, var(--cf-dots-size);
 }
 .login-main { width: min(400px, calc(100vw - 32px)); padding: 28px 0; }
 .login-panel { padding: 30px; border-radius: var(--cf-radius-xl); }

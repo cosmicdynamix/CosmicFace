@@ -76,6 +76,7 @@
       "repo.clearFilters": "Try clearing the filters.",
       "repo.pasteLink": "Paste an HF link above.",
       "repo.onDisk": "on disk",
+      "repo.downloadedAt": "Downloaded {date}",
       "repo.inRepo": "{n} files in repo",
       "repo.inRepo.one": "1 file in repo",
       "models.count": "{n} models",
@@ -279,6 +280,7 @@
       "repo.clearFilters": "Filtreleri temizlemeyi dene.",
       "repo.pasteLink": "Yukarıdan bir HF linki yapıştırın.",
       "repo.onDisk": "diskte",
+      "repo.downloadedAt": "İndirildi: {date}",
       "repo.inRepo": "depoda {n} dosya",
       "repo.inRepo.one": "depoda 1 dosya",
       "models.count": "{n} model",
@@ -943,6 +945,16 @@
     return chips.join("");
   }
 
+  /// Last download date under the foot row: muted 12px, exact date+time as tooltip.
+  /// Omitted when there is nothing on disk (no `last_downloaded_at` or zero stored files).
+  function downloadedRow(r) {
+    if (!r.last_downloaded_at || !r.stored_count) return "";
+    const d = new Date(r.last_downloaded_at * 1000);
+    const date = d.toLocaleDateString(LOCALE(), { day: "numeric", month: "short", year: "numeric" });
+    const full = d.toLocaleString(LOCALE(), { dateStyle: "long", timeStyle: "short" });
+    return `<div class="repo-date"><time datetime="${esc(d.toISOString())}" title="${esc(full)}">${esc(t("repo.downloadedAt", { date }))}</time></div>`;
+  }
+
   /// Card foot. With versions: the chip row, then "size on disk" + "N files in repo";
   /// the progress bar only while a job runs (a partly downloaded repo is not incomplete).
   /// Without versions (datasets, plain safetensors repos) the original row stays as it was.
@@ -955,6 +967,7 @@
       <span><b>${r.stored_count}</b> / ${r.file_count} ${esc(t("common.files"))}</span>
       <span><b>${humanSize(r.stored_size)}</b> / ${humanSize(r.total_size)}</span>
     </div>
+    ${downloadedRow(r)}
     ${bar}
   </div>`;
     }
@@ -964,6 +977,7 @@
       <span><b>${humanSize(r.stored_size)}</b> ${esc(t("repo.onDisk"))}</span>
       <span>${esc(t("repo.inRepo", { n: r.file_count }))}</span>
     </div>
+    ${downloadedRow(r)}
     ${r.active_job ? bar : ""}
   </div>`;
   }

@@ -669,6 +669,18 @@ impl Catalog {
         Ok(())
     }
 
+    /// Sets `fetched_at` (unix seconds) explicitly. Used by `reindex`, where the
+    /// download date is the newest blob mtime on disk, not the reindex time.
+    /// A `done` job still wins: `last_downloaded_at` COALESCEs over it.
+    pub async fn set_fetched_at(&self, id: &str, at: i64) -> Result<()> {
+        sqlx::query("UPDATE repos SET fetched_at=?2 WHERE id=?1")
+            .bind(id)
+            .bind(at)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// Deletes a file record (a single file in the repo / old revision cleanup).
     pub async fn delete_file(&self, repo: &str, path: &str) -> Result<bool> {
         let r = sqlx::query("DELETE FROM files WHERE repo_id=?1 AND path=?2")

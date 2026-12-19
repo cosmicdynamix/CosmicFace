@@ -103,6 +103,10 @@ on numbers. Mono: `ui-monospace, "SF Mono", "JetBrains Mono", Menlo`.
 - **Top bar:** sticky, blurred canvas; on the left the logo + name, in the
   middle the nav (Catalog, Queue, Updates), on the right the connection point,
   theme button, user chip, sign-out.
+- **Canvas texture:** the login page's dot grid (1px dots, 24px step, ink at 12%,
+  `--cf-dots`) continues behind every page, in both themes. Cards, panels and the
+  top bar stay solid/blurred surfaces above it; never put the dots inside a card
+  (the hero's masked corner is the one exception).
 - **Hero (add):** surface-1, light orange glow (radial, low opacity) and dot
   grid; one large single-line input + primary CTA.
 - **Stat boxes:** 4 boxes; icon tile, label, big number, sub-description.
@@ -258,7 +262,9 @@ rows).
   stored size as the tooltip); a version that is only partly downloaded gets a
   dashed border and its "stored/total" count, so the number carries the state and
   never colour alone. Below it: the stored size ("on disk") on the left, "N files
-  in repo" muted on the right. The fill bar appears **only while a job runs**.
+  in repo" muted on the right; below that row the last download date, muted
+  12px, exact time as tooltip, omitted when nothing is on disk. The fill bar
+  appears **only while a job runs**.
   Repos without versions (datasets, plain safetensors) keep the old
   "stored / total files" row and bar unchanged. The same chips sit above the file
   list in the detail dialog under "Downloaded versions".

@@ -120,6 +120,9 @@ async fn index_repo(
     let mut files: Vec<FileRow> = Vec::new();
     let mut total = 0u64;
     let mut present: Vec<(String, u64)> = Vec::new();
+    // Download date: the newest modification time among the blobs on disk. Without
+    // this, `upsert_repo` would stamp every repo with the reindex time.
+    let mut newest: Option<std::time::SystemTime> = None;
     for e in manifest.entries.values() {
         files.push(FileRow {
             path: e.path.clone(),
@@ -131,6 +134,13 @@ async fn index_repo(
         total += e.size;
         // `blobs` = "present on disk": only blobs actually found with the matching size.
         if store.blob_stat(&e.blob).await?.is_some_and(|n| n == e.size) {
+            if valid_blob_id(&e.blob) {
+                if let Ok(md) = tokio::fs::metadata(blob_path(store.root(), &e.blob)).await {
+                    if let Ok(m) = md.modified() {
+                        newest = Some(m).max(newest);
+                    }
+                }
+            }
             present.push((e.blob.clone(), e.size));
         }
     }
@@ -159,6 +169,13 @@ async fn index_repo(
             last_downloaded_at: None,
         })
         .await?;
+    // Replace the reindex-time `fetched_at` with the real download date (blob mtime).
+    // A done job still wins over it in `last_downloaded_at` (COALESCE in list_repos).
+    if let Some(t) = newest {
+        if let Ok(d) = t.duration_since(std::time::UNIX_EPOCH) {
+            catalog.set_fetched_at(id, d.as_secs() as i64).await?;
+        }
+    }
     catalog.upsert_files(id, &files).await?;
     Ok(Some(RepoIndex { revisions: manifests.len() as u64, files: files.len() as u64, bytes: total }))
 }
@@ -181,6 +198,53 @@ async fn list_dirs(dir: &Path) -> anyhow::Result<Vec<String>> {
     }
     out.sort();
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::local::LocalStore;
+
+    /// reindex must stamp the download date from the blob mtimes on disk, not with
+    /// the reindex time: `last_downloaded_at` == the newest present blob's mtime.
+    #[tokio::test]
+    async fn reindex_sets_last_downloaded_from_blob_mtime() {
+        let dir = std::env::temp_dir().join(format!("cf-reindex-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = LocalStore::new(&dir);
+        store.init().await.unwrap();
+        let cat = Catalog::open(&dir.join("test.db")).await.unwrap();
+
+        // One blob in the store...
+        let data = b"cosmicface reindex test".to_vec();
+        let sha = { let mut h = Sha256::new(); h.update(&data); h.hex() };
+        let size = data.len() as u64;
+        let mut w = store.blob_begin_write(&sha, size, false).await.unwrap();
+        w.write_at(0, &data).await.unwrap();
+        w.finish(&sha, size).await.unwrap();
+
+        // ...and a manifest referencing it (no repo meta: reindex tolerates that).
+        let entry = ManifestEntry {
+            path: "a.bin".into(), blob: sha.clone(), size, etag: "e".into(), lfs: true, git_oid: None,
+        };
+        let mut m = Manifest { revision: "rev1".into(), entries: Default::default() };
+        m.entries.insert(entry.path.clone(), entry);
+        store.put_manifest("model", "org/repo", "rev1", &m).await.unwrap();
+
+        // Old, fixed mtime: unix 1631536000 (2021-09-13T12:26:40Z).
+        const OLD: i64 = 1_631_536_000;
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(OLD as u64);
+        std::fs::File::open(blob_path(store.root(), &sha)).unwrap().set_modified(old).unwrap();
+
+        reindex(&cat, &store).await.unwrap();
+
+        let repos = cat.list_repos(None, None, 10, 0).await.unwrap();
+        assert_eq!(repos.len(), 1);
+        assert_eq!(repos[0].id, "model/org/repo");
+        assert_eq!(repos[0].last_downloaded_at, Some(OLD));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[derive(Default, Debug)]
