@@ -34,6 +34,13 @@ enum Command {
     /// Produces the Argon2 digest of the dashboard password (reads the password from stdin).
     /// For setting `COSMICFACE_ADMIN_PASSWORD_HASH` in Docker/Coolify.
     HashPassword,
+    /// Resets a user's dashboard password to a new random one (recovery flow).
+    /// Prints the new password once; safe to run while the server is up.
+    ResetPassword {
+        /// Username (default: admin).
+        #[arg(default_value = "admin")]
+        username: String,
+    },
     /// Runs the server (default).
     Serve,
 }
@@ -65,6 +72,28 @@ async fn main() -> anyhow::Result<()> {
         std::io::stdin().read_to_string(&mut pw)?;
         let hash = cf_auth::Auth::hash_password(pw.trim_end_matches(['\r', '\n']))?;
         println!("{hash}");
+        return Ok(());
+    }
+
+    // Password reset: opens only the catalog — no storage root creation, no store
+    // init, no seed. Safe to run while the server is up (no job recovery).
+    if let Some(Command::ResetPassword { username }) = cli.command {
+        let base = std::env::current_dir()?;
+        let root = config.storage_root(&base);
+        let db_path = config.db_path(&root);
+        anyhow::ensure!(
+            db_path.is_file(),
+            "catalog database not found at {} — check COSMICFACE_DB_PATH / storage config",
+            db_path.display()
+        );
+        let catalog = Catalog::open(&db_path).await?;
+        let name = username.trim().to_lowercase();
+        let password = cf_auth::reset_password(&catalog, &name).await?;
+        // The password goes to stdout only — never through tracing.
+        println!("Password reset for user \"{name}\".");
+        println!("New password: {password}");
+        println!("Sign in with it and change it under account settings.");
+        println!("Existing sessions of this user are signed out; API tokens keep working.");
         return Ok(());
     }
 
@@ -135,6 +164,7 @@ async fn main() -> anyhow::Result<()> {
     match cli.command.unwrap_or(Command::Serve) {
         // Handled early above; never reached here.
         Command::HashPassword => unreachable!(),
+        Command::ResetPassword { .. } => unreachable!(),
         Command::Reindex => {
             let report = cf_storage::reindex::reindex(&catalog, store.as_ref()).await?;
             println!(

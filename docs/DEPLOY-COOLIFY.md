@@ -305,6 +305,19 @@ Practical consequence: requests from the LAN to the public domain count as
   `~/.config/cosmicface/` path).
 - **If the catalog is corrupt:** `docker exec <container> cosmicface reindex` (4.1).
 
+### 8.1 Forgot the admin password
+
+Run `cosmicface reset-password` in the Coolify container terminal (or from the
+Coolify machine: `docker exec <container> cosmicface reset-password`). It
+generates a random password, prints it once and stores its Argon2 digest. An
+optional username argument resets another account (default: `admin`). Sign in
+with the new password and change it under account settings; the user's existing
+sessions are signed out, API tokens keep working. It is safe to run while the
+server is up.
+
+Note: changing `COSMICFACE_ADMIN_PASSWORD` does **not** reset an existing
+account — that variable is only read when the catalog has no users yet.
+
 ---
 
 ## 9. Update flow

@@ -303,6 +303,52 @@ impl Auth {
     }
 }
 
+/// Generates a random dashboard password: 20 characters from an unambiguous
+/// alphabet of exactly 32 symbols (lowercase letters and digits without `0`, `1`,
+/// `l`, `o`), shown as 4 groups of 5 joined by `-` (the hyphens are part of the
+/// password). `byte & 31` maps each random byte onto the alphabet without modulo
+/// bias (32 divides 256).
+pub fn generate_password() -> anyhow::Result<String> {
+    const ALPHABET: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
+    let raw = random_bytes(20)?;
+    let chars: Vec<char> = raw
+        .iter()
+        .map(|b| ALPHABET[(b & 31) as usize] as char)
+        .collect();
+    let groups: Vec<String> = chars.chunks(5).map(|g| g.iter().collect()).collect();
+    Ok(groups.join("-"))
+}
+
+/// Resets the password of an existing user (recovery flow: `cosmicface reset-password`).
+///
+/// The username is trimmed and lowercased, a random password is generated and stored
+/// as an Argon2 digest. Role and disabled state are never changed and no user is
+/// created: an unknown user is an error, a disabled account is refused untouched.
+/// Returns the new plain-text password exactly once.
+pub async fn reset_password(catalog: &Catalog, username: &str) -> anyhow::Result<String> {
+    let name = username.trim().to_lowercase();
+    let user = match catalog.get_user_by_name(&name).await? {
+        Some(u) => u,
+        None => {
+            let names: Vec<String> = catalog.list_users().await?.into_iter().map(|u| u.username).collect();
+            anyhow::bail!(
+                "user \"{name}\" not found{}",
+                if names.is_empty() {
+                    " and there are no users".to_string()
+                } else {
+                    format!("; existing users: {}", names.join(", "))
+                }
+            );
+        }
+    };
+    anyhow::ensure!(!user.disabled, "account \"{name}\" is disabled; enable it first — nothing was changed");
+
+    let password = generate_password()?;
+    let hash = Auth::hash_password_async(&password).await?;
+    catalog.update_user(user.id, Some(&hash), None, None).await?;
+    Ok(password)
+}
+
 /// `sha256(token)` — hex.
 pub fn hash_token(token: &str) -> String {
     let mut d = Sha256::new();
@@ -389,6 +435,76 @@ mod tests {
         assert_eq!(plain.len(), 43);
         assert_eq!(hash, hash_token(&plain));
         assert!(plain.starts_with(&prefix));
+    }
+
+    #[test]
+    fn generated_password_format() {
+        for _ in 0..20 {
+            let pw = generate_password().unwrap();
+            // 4 groups of 5, joined by hyphens (the hyphens are part of the password).
+            let groups: Vec<&str> = pw.split('-').collect();
+            assert_eq!(groups.len(), 4, "not 4 groups: {pw}");
+            assert!(groups.iter().all(|g| g.len() == 5), "group not 5 chars: {pw}");
+            // Unambiguous alphabet only: no 0, 1, l, o, no uppercase, no other symbols.
+            for c in pw.chars().filter(|c| *c != '-') {
+                assert!(
+                    c.is_ascii_lowercase() && !matches!(c, 'l' | 'o') || c.is_ascii_digit() && !matches!(c, '0' | '1'),
+                    "bad character {c:?} in {pw}"
+                );
+            }
+        }
+        // Two calls must differ.
+        assert_ne!(generate_password().unwrap(), generate_password().unwrap());
+    }
+
+    /// Fresh catalog per test (temp dir, like the cf-core tests); returns the
+    /// catalog and its directory so the test can clean up.
+    async fn temp_catalog(tag: &str) -> (Arc<Catalog>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("cf-auth-test-{}-{}", std::process::id(), tag));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cat = Catalog::open(&dir.join("test.db")).await.unwrap();
+        (cat, dir)
+    }
+
+    #[tokio::test]
+    async fn reset_password_replaces_old_and_keeps_role() {
+        let (catalog, dir) = temp_catalog("reset").await;
+        let old_hash = Auth::hash_password("old-password-123").unwrap();
+        catalog.create_user("admin", &old_hash, Role::Admin).await.unwrap();
+
+        let new_pw = reset_password(&catalog, "admin").await.unwrap();
+        assert!(Auth::verify_password(&catalog.get_user(1).await.unwrap().unwrap().password_hash, &new_pw));
+        assert!(!Auth::verify_password(&catalog.get_user(1).await.unwrap().unwrap().password_hash, "old-password-123"));
+        // Role and disabled state untouched.
+        let user = catalog.get_user(1).await.unwrap().unwrap();
+        assert!(matches!(user.role, Role::Admin));
+        assert!(!user.disabled);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn reset_password_unknown_user_errors() {
+        let (catalog, _dir) = temp_catalog("unknown").await;
+        catalog.create_user("alice", &Auth::hash_password("password-123").unwrap(), Role::User).await.unwrap();
+
+        let err = reset_password(&catalog, "nobody").await.unwrap_err().to_string();
+        assert!(err.contains("nobody"), "error must name the username: {err}");
+        assert!(err.contains("alice"), "error must list existing users: {err}");
+    }
+
+    #[tokio::test]
+    async fn reset_password_disabled_user_untouched() {
+        let (catalog, _dir) = temp_catalog("disabled").await;
+        let old_hash = Auth::hash_password("old-password-123").unwrap();
+        let id = catalog.create_user("bob", &old_hash, Role::User).await.unwrap();
+        catalog.update_user(id, None, None, Some(true)).await.unwrap();
+
+        let err = reset_password(&catalog, "bob").await.unwrap_err().to_string();
+        assert!(err.contains("disabled"), "error must say the account is disabled: {err}");
+        // Hash and disabled state unchanged.
+        let user = catalog.get_user(id).await.unwrap().unwrap();
+        assert_eq!(user.password_hash, old_hash);
+        assert!(user.disabled);
     }
 
     #[test]
